@@ -29,7 +29,8 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "start:http": "node src/http.js"
+    "start:http": "node src/http.js",
+    "test": "node --test test/*.test.mjs"
   },
   "files": [
     "src",
