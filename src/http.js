@@ -119,6 +119,16 @@ const httpServer = createHttpServer(async (req, res) => {
 	if (pathname === "/.well-known/oauth-protected-resource/sn") {
 		return reply(res, 200, resourceMetadata("/sn"));
 	}
+	// Domain check for the ChatGPT app directory: OpenAI's portal issues a token
+	// and fetches it back from here as plain text. Unset means no listing yet.
+	if (pathname === "/.well-known/openai-apps-challenge") {
+		const token = (process.env.OPENAI_APPS_CHALLENGE ?? "").trim();
+		if (!token) {
+			return reply(res, 404, { error: "not_found" });
+		}
+		res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+		return res.end(token);
+	}
 	const endpoint = ENDPOINTS[pathname];
 	if (!endpoint) {
 		return reply(res, 404, { error: "not_found" });

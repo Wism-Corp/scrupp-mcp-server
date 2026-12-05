@@ -69,8 +69,14 @@ export function createServer({ toolset = "full" } = {}) {
 	const full = toolset === "full";
 	const sn = toolset === "sn";
 
+	// Записи задач приходят с ~120 полями, почти все пустые (LinkedIn, должность,
+	// компания при поиске email). В контекст модели они не несут ничего, кроме
+	// шума и токенов, поэтому в каждой записи `items` пустое (null, "", [], {})
+	// вырезаем на любой глубине. Ноль и false — это данные, их оставляем.
+	// Остальной ответ (status, job_id, пустой items: []) не трогаем: пустой
+	// список — это ответ «ничего не нашли», его модель должна увидеть.
 	const json = (value) => ({
-		content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
+		content: [{ type: "text", text: JSON.stringify(withCompactItems(value), null, 2) }],
 	});
 
 	const failure = (error) => ({
@@ -497,4 +503,28 @@ export function createServer({ toolset = "full" } = {}) {
 	);
 
 	return server;
+}
+
+/** Убирает пустые значения (null, undefined, "", [], {}) рекурсивно. */
+export function compact(value) {
+	if (Array.isArray(value)) {
+		const out = value.map(compact).filter((v) => v !== undefined);
+		return out.length ? out : undefined;
+	}
+	if (value !== null && typeof value === "object") {
+		const out = {};
+		for (const [k, v] of Object.entries(value)) {
+			const c = compact(v);
+			if (c !== undefined) out[k] = c;
+		}
+		return Object.keys(out).length ? out : undefined;
+	}
+	if (value === null || value === undefined || value === "") return undefined;
+	return value;
+}
+
+/** Сжимает только записи в `items`, остальной ответ оставляет как есть. */
+export function withCompactItems(value) {
+	if (value === null || typeof value !== "object" || !Array.isArray(value.items)) return value;
+	return { ...value, items: value.items.map((item) => compact(item) ?? {}) };
 }
