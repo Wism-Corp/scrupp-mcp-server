@@ -465,7 +465,7 @@ export function createServer({ toolset = "full" } = {}) {
 			title: "Credit balance",
 			annotations: { title: "Credit balance", ...READS },
 			description:
-				"Remaining Scrupp credits and the current plan. Worth checking before starting a large export — one credit is one record requested.",
+				"Remaining Scrupp credits and the current plan. One credit is one record requested, or one email found or verified.",
 			inputSchema: {},
 		},
 		async () => {
@@ -483,7 +483,7 @@ export function createServer({ toolset = "full" } = {}) {
 			title: "Verify email addresses",
 			annotations: { title: "Verify email addresses", ...SPENDS, idempotentHint: false },
 			description:
-				"Check whether email addresses are deliverable before sending to them. Costs one credit per address; use it on addresses you already have, not on ones scrupp_find_emails just returned (those are verified already).",
+				"Check whether email addresses you already have are deliverable. Costs one credit per address. Addresses found by Scrupp come back verified already.",
 			inputSchema: {
 				emails: z.array(z.string().email()).min(1).max(100).describe("Addresses to verify, at most 100 per call."),
 			},
