@@ -89,10 +89,12 @@ export async function buildSearch(prompt) {
 	return payload;
 }
 
-export async function createJob(type, input, idempotencyKey) {
+export async function createJob(type, input, idempotencyKey, metadata) {
 	const { payload } = await call("/jobs", {
 		method: "POST",
-		body: { type, input },
+		// metadata is stored with the job and echoed back (Jobs API). It carries
+		// only which integration and which tool started the job, never user data.
+		body: metadata ? { type, input, metadata } : { type, input },
 		headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
 	});
 	return payload;
@@ -113,8 +115,8 @@ export async function jobResult(jobId) {
  * block. If the job outlives that budget we hand back the job id rather than
  * holding the conversation open — the agent can call `scrupp_get_job` later.
  */
-export async function runJob({ type, input, idempotencyKey, waitSeconds }) {
-	const created = await createJob(type, input, idempotencyKey);
+export async function runJob({ type, input, idempotencyKey, waitSeconds, metadata }) {
+	const created = await createJob(type, input, idempotencyKey, metadata);
 	const deadline = Date.now() + waitSeconds * 1000;
 
 	while (Date.now() < deadline) {
