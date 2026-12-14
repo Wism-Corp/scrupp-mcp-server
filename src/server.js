@@ -32,6 +32,19 @@ export function idempotencyKeyFor(jobType, input, now = Date.now()) {
 	return `mcp-${jobType}-${digest}-${Math.floor(now / 600_000)}`;
 }
 
+/**
+ * Attribution tag stored on every job this server creates (Jobs API `metadata`).
+ * It names the integration and the tool, nothing about the person or the data,
+ * so the first job and the first result per integration can be counted from
+ * api_task without guessing (GROWTH-024). SCRUPP_ATTRIBUTION=off drops it.
+ */
+export const INTEGRATION_IDS = { full: "mcp-stdio", core: "mcp-hosted", sn: "mcp-hosted-sn" };
+
+export function jobMetadata(toolset, tool, env = process.env) {
+	if (String(env.SCRUPP_ATTRIBUTION ?? "").toLowerCase() === "off") return undefined;
+	return { source: "mcp", integration_id: INTEGRATION_IDS[toolset] ?? "mcp-stdio", workflow_id: tool };
+}
+
 const DEFAULT_WAIT_SECONDS = Number(process.env.SCRUPP_WAIT_SECONDS ?? 120);
 
 /**
@@ -124,6 +137,7 @@ export function createServer({ toolset = "full" } = {}) {
 						input: toInput(args),
 						idempotencyKey: idempotencyKeyFor(jobType, toInput(args)),
 						waitSeconds: args.wait_seconds ?? DEFAULT_WAIT_SECONDS,
+						metadata: jobMetadata(toolset, name),
 					});
 					return json(result);
 				} catch (error) {
