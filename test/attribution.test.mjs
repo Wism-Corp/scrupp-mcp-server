@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { jobMetadata, INTEGRATION_IDS } from "../src/server.js";
+import { jobMetadata, INTEGRATION_IDS, idempotencyKeyFor } from "../src/server.js";
 
 test("every job carries the integration and the tool, nothing else", () => {
 	assert.deepEqual(jobMetadata("full", "scrupp_find_emails", {}), {
@@ -16,4 +16,14 @@ test("every job carries the integration and the tool, nothing else", () => {
 test("SCRUPP_ATTRIBUTION=off sends no metadata at all", () => {
 	assert.equal(jobMetadata("full", "scrupp_find_emails", { SCRUPP_ATTRIBUTION: "off" }), undefined);
 	assert.equal(jobMetadata("full", "scrupp_find_emails", { SCRUPP_ATTRIBUTION: "OFF" }), undefined);
+});
+
+test("turning attribution on or off changes the Idempotency-Key, so a retry never meets 409", () => {
+	const input = { url: "https://www.linkedin.com/sales/search/people?query=x" };
+	const now = 1_766_000_000_000;
+	const on = idempotencyKeyFor("sn.search", input, now, jobMetadata("full", "t", {}));
+	const off = idempotencyKeyFor("sn.search", input, now, jobMetadata("full", "t", { SCRUPP_ATTRIBUTION: "off" }));
+	assert.notEqual(on, off);
+	assert.equal(off, idempotencyKeyFor("sn.search", input, now)); // untagged key unchanged
+	assert.equal(on, idempotencyKeyFor("sn.search", input, now, jobMetadata("full", "t", {}))); // retries stable
 });

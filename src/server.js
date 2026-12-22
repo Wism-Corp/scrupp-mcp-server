@@ -26,9 +26,15 @@ const { version } = createRequire(import.meta.url)("../package.json");
  * the second with 409 idempotency_key_reused. The ten-minute bucket keeps
  * client retries of one call deduplicated without replaying an old job when
  * the person deliberately runs the same search again later.
+ *
+ * The metadata tag is hashed too: Scrupp fingerprints the WHOLE request body, so
+ * if SCRUPP_ATTRIBUTION flips between two calls with the same input, a key over
+ * the input alone would hit 409 idempotency_key_reused. With metadata in the
+ * hash a flag change simply gets a fresh key (GROWTH-024 follow-up).
  */
-export function idempotencyKeyFor(jobType, input, now = Date.now()) {
-	const digest = createHash("sha256").update(JSON.stringify(input)).digest("hex").slice(0, 32);
+export function idempotencyKeyFor(jobType, input, now = Date.now(), metadata = undefined) {
+	const hashed = metadata ? { input, metadata } : input; // no tag: same key as before 0.3.1
+	const digest = createHash("sha256").update(JSON.stringify(hashed)).digest("hex").slice(0, 32);
 	return `mcp-${jobType}-${digest}-${Math.floor(now / 600_000)}`;
 }
 
@@ -132,12 +138,13 @@ export function createServer({ toolset = "full" } = {}) {
 			async (args) => {
 				try {
 					const jobType = typeof type === "function" ? type(args) : type;
+					const metadata = jobMetadata(toolset, name);
 					const result = await runJob({
 						type: jobType,
 						input: toInput(args),
-						idempotencyKey: idempotencyKeyFor(jobType, toInput(args)),
+						idempotencyKey: idempotencyKeyFor(jobType, toInput(args), Date.now(), metadata),
 						waitSeconds: args.wait_seconds ?? DEFAULT_WAIT_SECONDS,
-						metadata: jobMetadata(toolset, name),
+						metadata,
 					});
 					return json(result);
 				} catch (error) {
@@ -434,7 +441,9 @@ export function createServer({ toolset = "full" } = {}) {
 		name: "scrupp_find_emails",
 		title: "Find work emails",
 		description:
-			"Find and verify work email addresses from first name, last name and company domain. Addresses that cannot be verified come back marked rather than guessed.",
+			"Finds a person's work email address from their first name, last name and company domain, and verifies it before returning it. " +
+			"Use when the user asks for someone's work or business email, wants to contact a named person at a company, or has a list of names and companies that needs email addresses. " +
+			"Addresses that cannot be verified come back marked rather than guessed. Spends Scrupp credits; check scrupp_credits first for a long list.",
 		schema: {
 			people: z
 				.array(
@@ -456,7 +465,8 @@ export function createServer({ toolset = "full" } = {}) {
 			title: "Check or collect a Scrupp job",
 			annotations: { title: "Check or collect a Scrupp job", ...READS },
 			description:
-				"Status of a job, and its records once it has finished. Use this for a job that was still running when the tool that started it returned.",
+				"Returns the status of a Scrupp job, and its records once it has finished. " +
+				"Use for a job that was still running when the tool that started it returned a job id.",
 			inputSchema: { job_id: z.number().int().describe("The job id returned by an extraction tool.") },
 		},
 		async ({ job_id }) => {
@@ -479,7 +489,8 @@ export function createServer({ toolset = "full" } = {}) {
 			title: "Credit balance",
 			annotations: { title: "Credit balance", ...READS },
 			description:
-				"Remaining Scrupp credits and the current plan. One credit is one record requested, or one email found or verified.",
+				"Returns the remaining Scrupp credits and the current plan. Free to call. " +
+				"Use before a large lookup or when the user asks about their balance. One credit is one record requested, or one email found or verified.",
 			inputSchema: {},
 		},
 		async () => {
@@ -497,7 +508,9 @@ export function createServer({ toolset = "full" } = {}) {
 			title: "Verify email addresses",
 			annotations: { title: "Verify email addresses", ...SPENDS, idempotentHint: false },
 			description:
-				"Check whether email addresses you already have are deliverable. Costs one credit per address. Addresses found by Scrupp come back verified already.",
+				"Checks whether email addresses the user already has are deliverable before they send to them. " +
+				"Use when the user asks to verify, validate or clean an email list, or wants to avoid bounces. " +
+				"Costs one credit per address, at most 100 per call. Addresses found by scrupp_find_emails come back verified already, so do not re-check them.",
 			inputSchema: {
 				emails: z.array(z.string().email()).min(1).max(100).describe("Addresses to verify, at most 100 per call."),
 			},
